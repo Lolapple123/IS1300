@@ -18,9 +18,13 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include <stdbool.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+
+/* Shift register pins */
+
 
 /* USER CODE END Includes */
 
@@ -31,6 +35,38 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+//använde testen för att se var alla lampor låg
+#define LED_CAR1_RED     0x000001
+#define LED_CAR1_YELLOW  0x000002
+#define LED_CAR1_GREEN   0x000004
+#define LED_PED1_RED     0x000008
+#define LED_PED1_GREEN   0x000010
+#define LED_PED1_BLUE    0x000020
+
+
+#define LED_CAR2_RED     0x000100
+#define LED_CAR2_YELLOW  0x000200
+#define LED_CAR2_GREEN   0x000400
+#define LED_PED2_RED     0x000800
+#define LED_PED2_GREEN   0x001000
+#define LED_PED2_BLUE    0x002000
+
+
+#define LED_CAR3_RED     0x010000
+#define LED_CAR3_YELLOW  0x020000
+#define LED_CAR3_GREEN   0x040000
+#define LED_CAR4_RED     0x080000
+#define LED_CAR4_YELLOW  0x100000
+#define LED_CAR4_GREEN   0x200000
+
+#define toggleFreq      250     // R1.2: toggle indicator frequency while waiting
+#define pedestrianDelay  500     // R1.3: delay before cars turn red after button pressed
+#define walkingDelay    3000     // R1.4: pedestrian green duration
+#define ORANGE_DELAY     1000     // R1.6: car orange (yellow) duration
+
+#define PED2_CAR_MOVING (LED_CAR2_GREEN | LED_CAR2_YELLOW)
+#define PED2_INDICATOR  LED_PED2_BLUE   //för att senare ändra för task 2
+//För task 1. Ser till att båda sidor är röda eller oranga/gula och de är motsatta så det borde vara samma sak
 
 /* USER CODE END PD */
 
@@ -40,32 +76,51 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
-SPI_HandleTypeDef hspi3;
-
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+uint32_t ledstate = 0;
+bool pedRequest = false;       //När man trycker knappen ska det bli true och då går den i "blinka" läge
+bool pedestrianGreen = false;
+uint32_t pedPressTime = 0;
+uint32_t lastToggleTime = 0;
+uint32_t pedStartTime = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
-static void MX_SPI3_Init(void);
 /* USER CODE BEGIN PFP */
-
+void Task1_Pedestrian(void);
+void Task2_Cars(void);
+void TrafficLightTest(void);
+void SR_WriteWord(uint16_t data);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+void SR_Write24Bits(uint32_t data)
+{
+    // data is 24 bits: MSB first
+    for(int i = 23; i >= 0; i--)
+    {
+        HAL_GPIO_WritePin(SR_DATA_GPIO_Port, SR_DATA_Pin, (data & (1 << i)) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(SR_CLOCK_GPIO_Port, SR_CLOCK_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SR_CLOCK_GPIO_Port, SR_CLOCK_Pin, GPIO_PIN_RESET);
+    }
 
+    // Latch the data to output
+    HAL_GPIO_WritePin(SR_LATCH_GPIO_Port, SR_LATCH_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(SR_LATCH_GPIO_Port, SR_LATCH_Pin, GPIO_PIN_RESET);
+}
 /* USER CODE END 0 */
 
 /**
   * @brief  The application entry point.
   * @retval int
   */
+
 int main(void)
 {
 
@@ -77,39 +132,37 @@ int main(void)
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
+
+  /* USER CODE BEGIN Init */
+
+  /* USER CODE END Init */
+
+  /* Configure the system clock */
   SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
+
+  /* USER CODE END SysInit */
+
+  /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_USART2_UART_Init();
-  MX_SPI3_Init();
-
-  /* USER CODE END 2 */
   /* USER CODE BEGIN 2 */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, GPIO_PIN_RESET); // latch low
+  HAL_GPIO_WritePin(SR_RST_GPIO_Port, SR_RST_Pin, GPIO_PIN_RESET);
+  HAL_Delay(1);  // hold low briefly
+  HAL_GPIO_WritePin(SR_RST_GPIO_Port, SR_RST_Pin, GPIO_PIN_SET);
 
-  uint8_t led_data[2] = {0b00000001, 0b00000000}; // start with first LED
-  // This is a variable to keep track of which LED is lit
+  // Enable outputs
+  HAL_GPIO_WritePin(SR_OE_GPIO_Port, SR_OE_Pin, GPIO_PIN_RESET); // active low
+  /* USER CODE END 2 */
+
+  /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  ledstate = LED_CAR2_GREEN | LED_CAR4_GREEN | LED_PED2_RED; //bara en kopia så att det är lätt att ha reda på
+  SR_Write24Bits(ledstate);
   while (1)
   {
-	    HAL_SPI_Transmit(&hspi3, led_data, 2, HAL_MAX_DELAY);
-
-	    // Toggle latch
-	    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, GPIO_PIN_SET);
-	    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, GPIO_PIN_RESET);
-
-	    HAL_Delay(500);
-
-	    // Shift LEDs safely
-	    if(led_data[0] != 0b10000000)
-	        led_data[0] <<= 1;
-	    else
-	    {
-	        led_data[0] = 0b00000001;  // reset first byte
-	        if(led_data[1] == 0b10000000)
-	            led_data[1] = 0b00000001; // reset second byte
-	        else
-	            led_data[1] <<= 1;  // shift second byte
-	    }
+	  Task1_Pedestrian();
   }
   /* USER CODE END 3 */
 }
@@ -161,46 +214,6 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
-}
-
-/**
-  * @brief SPI3 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_SPI3_Init(void)
-{
-
-  /* USER CODE BEGIN SPI3_Init 0 */
-
-  /* USER CODE END SPI3_Init 0 */
-
-  /* USER CODE BEGIN SPI3_Init 1 */
-
-  /* USER CODE END SPI3_Init 1 */
-  /* SPI3 parameter configuration*/
-  hspi3.Instance = SPI3;
-  hspi3.Init.Mode = SPI_MODE_MASTER;
-  hspi3.Init.Direction = SPI_DIRECTION_2LINES;
-  hspi3.Init.DataSize = SPI_DATASIZE_8BIT;
-  hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
-  hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi3.Init.NSS = SPI_NSS_SOFT;
-  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2;
-  hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
-  hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
-  hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
-  hspi3.Init.CRCPolynomial = 7;
-  hspi3.Init.CRCLength = SPI_CRC_LENGTH_DATASIZE;
-  hspi3.Init.NSSPMode = SPI_NSS_PULSE_ENABLE;
-  if (HAL_SPI_Init(&hspi3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN SPI3_Init 2 */
-
-  /* USER CODE END SPI3_Init 2 */
-
 }
 
 /**
@@ -257,10 +270,13 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LD2_Pin|SR_RST_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, SR_LATCH_Pin|SR_DATA_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, SR_OE_Pin|SR_CLOCK_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin : B1_Pin */
   GPIO_InitStruct.Pin = B1_Pin;
@@ -268,19 +284,44 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(B1_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : LD2_Pin */
-  GPIO_InitStruct.Pin = LD2_Pin;
+  /*Configure GPIO pins : LD2_Pin SR_RST_Pin */
+  GPIO_InitStruct.Pin = LD2_Pin|SR_RST_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(LD2_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : PB12 */
-  GPIO_InitStruct.Pin = GPIO_PIN_12;
+  /*Configure GPIO pin : CAR_SW1_Pin */
+  GPIO_InitStruct.Pin = CAR_SW1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(CAR_SW1_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : SR_LATCH_Pin SR_DATA_Pin */
+  GPIO_InitStruct.Pin = SR_LATCH_Pin|SR_DATA_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : CAR_SW2_Pin CAR_SW3_Pin PED_SW2_Pin */
+  GPIO_InitStruct.Pin = CAR_SW2_Pin|CAR_SW3_Pin|PED_SW2_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : SR_OE_Pin SR_CLOCK_Pin */
+  GPIO_InitStruct.Pin = SR_OE_Pin|SR_CLOCK_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : CAR_SW4_Pin PED_SW1_Pin */
+  GPIO_InitStruct.Pin = CAR_SW4_Pin|PED_SW1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -288,6 +329,128 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void Task1_Pedestrian(void)
+{
+	uint32_t now = HAL_GetTick();
+
+	// Check if button pressed
+	if (!pedestrianGreen && HAL_GPIO_ReadPin(PED_SW2_GPIO_Port, PED_SW2_Pin) == GPIO_PIN_RESET)
+	{
+	    pedRequest = true;
+	    pedPressTime = now; // record time of button press
+	}
+
+	// Toggle indicator if requested and pedestrian not yet green
+	if (pedRequest && !pedestrianGreen)
+	{
+	    if (now - lastToggleTime >= toggleFreq)
+	    {
+	        lastToggleTime = now;
+	        ledstate ^= PED2_INDICATOR;  // toggle indicator
+	        SR_Write24Bits(ledstate);
+	    }
+	}
+
+	// Check if pedestrian crossing should turn green
+	if (pedRequest && (now - pedPressTime >= pedestrianDelay))
+	{
+	    // Stop cars
+		// Green → Orange → Red
+		ledstate &= ~(LED_CAR2_GREEN | LED_CAR4_GREEN); // turn off green
+		ledstate |= (LED_CAR2_YELLOW | LED_CAR4_YELLOW); // turn on orange
+		SR_Write24Bits(ledstate);
+		HAL_Delay(orangeDelay);
+
+		// Orange → Red
+		ledstate &= ~(LED_CAR2_ORANGE | LED_CAR4_YELLOW); // turn off orange
+		ledstate |= (LED_CAR2_RED | LED_CAR4_RED);       // turn on red
+		SR_Write24Bits(ledstate);
+
+	    // Turn pedestrian green
+	    ledstate &= ~LED_PED2_RED;
+	    ledstate |= LED_PED2_GREEN;
+
+	    // Stop indicator
+	    ledstate &= ~PED2_INDICATOR;
+
+	    SR_Write24Bits(ledstate);
+
+	    pedStartTime = now;
+	    pedestrianGreen = true;
+	    pedRequest = false; // reset request
+	}
+
+	// Turn pedestrian back to red after walkingDelay
+	if (pedestrianGreen && (now - pedStartTime >= walkingDelay))
+	{
+        ledstate &= ~LED_PED2_GREEN;
+        ledstate |= LED_PED2_RED;
+
+        // Restore cars to green
+        ledstate &= ~(LED_CAR2_RED | LED_CAR4_RED);
+        ledstate |= (LED_CAR2_GREEN | LED_CAR4_GREEN);
+	    SR_Write24Bits(ledstate);
+
+	    pedestrianGreen = false;
+	}
+}
+
+void Task2_Cars(void)
+{
+
+}
+void ButtonTest(void)
+{
+	if (HAL_GPIO_ReadPin(PED_SW1_GPIO_Port, PED_SW1_Pin) == GPIO_PIN_RESET) {
+		SR_Write24Bits(LED_CAR1_GREEN);
+	}
+
+	if (HAL_GPIO_ReadPin(PED_SW2_GPIO_Port, PED_SW2_Pin) == GPIO_PIN_RESET) {
+		SR_Write24Bits(LED_CAR1_RED);
+	}
+}
+void TrafficLightTest(void)
+{
+	//testar alla värden enligt shift registern också bra som referens mall för defines
+	uint32_t testSequence[] = {
+		    0x000001,  // CAR1 RED
+		    0x000002,  // CAR1 YELLOW
+		    0x000004,  // CAR1 GREEN
+		    0x000008,  // PED1 RED
+		    0x000010,  // PED1 GREEN
+		    0x000020,  // PED1 BLUE
+
+
+		    0x000100,  // CAR2 RED
+		    0x000200,  // CAR2 YELLOW
+		    0x000400,  // CAR2 GREEN
+		    0x000800,  // PED2 RED
+		    0x001000,  // PED2 GREEN
+		    0x002000,  // PED2 BLUE
+
+
+		    0x010000,  // CAR3 RED
+		    0x020000,  // CAR3 YELLOW
+		    0x040000,  // CAR3 GREEN
+		    0x080000,  // CAR4 RED
+		    0x100000,  // CAR4 YELLOW
+		    0x200000  // CAR4 GREEN
+
+	};
+	    for(int i = 0; i < sizeof(testSequence)/sizeof(testSequence[0]); i++)
+	    {
+	        SR_Write24Bits(testSequence[i]);
+	        HAL_Delay(1000);
+	    }
+
+	    //allt på en gång
+	    SR_Write24Bits(0xFFFFFF);
+	    HAL_Delay(500);
+	    SR_Write24Bits(0x0);
+	    HAL_Delay(500);
+	}
+
+
 
 /* USER CODE END 4 */
 
