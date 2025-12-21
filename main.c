@@ -1,14 +1,12 @@
+/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
-  * @file    stm32l4xx_hal.c
-  * @author  MCD Application Team
-  * @brief   HAL module driver.
-  *          This is the common part of the HAL initialization
-  *
+  * @file           : main.c
+  * @brief          : Main program body
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2017 STMicroelectronics.
+  * Copyright (c) 2025 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -16,750 +14,559 @@
   * If no LICENSE file comes with this software, it is provided AS-IS.
   *
   ******************************************************************************
-  @verbatim
-  ==============================================================================
-                     ##### How to use this driver #####
-  ==============================================================================
-    [..]
-    The common HAL driver contains a set of generic and common APIs that can be
-    used by the PPP peripheral drivers and the user to start using the HAL.
-    [..]
-    The HAL contains two APIs' categories:
-         (+) Common HAL APIs
-         (+) Services HAL APIs
-
-  @endverbatim
-  ******************************************************************************
   */
-
+/* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
+#include "main.h"
+#include <stdint.h>
+#include <stdbool.h>
 #include "stm32l4xx_hal.h"
 
-/** @addtogroup STM32L4xx_HAL_Driver
-  * @{
-  */
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
 
-/** @defgroup HAL HAL
-  * @brief HAL module driver
-  * @{
-  */
+/* Shift register pins */
 
-#ifdef HAL_MODULE_ENABLED
+
+/* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
+/* USER CODE BEGIN PTD */
+typedef enum {
+    VERT_GREEN,
+    VERT_ORANGE,
+    HORZ_GREEN,
+    HORZ_ORANGE
+} TrafficState;
+
+typedef enum {
+    AXIS_VERTICAL,
+    AXIS_HORIZONTAL
+} Axis;
+
+/* USER CODE END PTD */
+
 /* Private define ------------------------------------------------------------*/
-/**
- * @brief STM32L4xx HAL Driver version number
-   */
-#define STM32L4XX_HAL_VERSION_MAIN   (0x01UL) /*!< [31:24] main version */
-#define STM32L4XX_HAL_VERSION_SUB1   (0x0DUL) /*!< [23:16] sub1 version */
-#define STM32L4XX_HAL_VERSION_SUB2   (0x06UL) /*!< [15:8]  sub2 version */
-#define STM32L4XX_HAL_VERSION_RC     (0x00U) /*!< [7:0]  release candidate */
-#define STM32L4XX_HAL_VERSION        ((STM32L4XX_HAL_VERSION_MAIN  << 24U)\
-                                      |(STM32L4XX_HAL_VERSION_SUB1 << 16U)\
-                                      |(STM32L4XX_HAL_VERSION_SUB2 << 8U)\
-                                      |(STM32L4XX_HAL_VERSION_RC))
+/* USER CODE BEGIN PD */
+//använde testen för att se var alla lampor låg
+#define LED_CAR1_RED     0x000001
+#define LED_CAR1_YELLOW  0x000002
+#define LED_CAR1_GREEN   0x000004
+#define LED_PED1_RED     0x000008
+#define LED_PED1_GREEN   0x000010
+#define LED_PED1_BLUE    0x000020
 
-#if defined(VREFBUF)
-#define VREFBUF_TIMEOUT_VALUE     10U   /* 10 ms (to be confirmed) */
-#endif /* VREFBUF */
 
-/* ------------ SYSCFG registers bit address in the alias region ------------ */
-#define SYSCFG_OFFSET             (SYSCFG_BASE - PERIPH_BASE)
-/* ---  MEMRMP Register ---*/
-/* Alias word address of FB_MODE bit */
-#define MEMRMP_OFFSET             SYSCFG_OFFSET
-#define FB_MODE_BitNumber         8U
-#define FB_MODE_BB                (PERIPH_BB_BASE + (MEMRMP_OFFSET * 32U) + (FB_MODE_BitNumber * 4U))
+#define LED_CAR2_RED     0x000100
+#define LED_CAR2_YELLOW  0x000200
+#define LED_CAR2_GREEN   0x000400
+#define LED_PED2_RED     0x000800
+#define LED_PED2_GREEN   0x001000
+#define LED_PED2_BLUE    0x002000
 
-/* --- SCSR Register ---*/
-/* Alias word address of SRAM2ER bit */
-#define SCSR_OFFSET               (SYSCFG_OFFSET + 0x18U)
-#define BRER_BitNumber            0U
-#define SCSR_SRAM2ER_BB           (PERIPH_BB_BASE + (SCSR_OFFSET * 32U) + (BRER_BitNumber * 4U))
+
+#define LED_CAR3_RED     0x010000
+#define LED_CAR3_YELLOW  0x020000
+#define LED_CAR3_GREEN   0x040000
+#define LED_CAR4_RED     0x080000
+#define LED_CAR4_YELLOW  0x100000
+#define LED_CAR4_GREEN   0x200000
+
+#define toggleFreq      250     // R1.2: toggle indicator frequency while waiting
+#define pedestrianDelay  500     // R1.3: delay before cars turn red after button pressed
+#define walkingDelay    3000     // R1.4: pedestrian green duration
+#define orangeDelay     1000     // R1.6: car orange (yellow) duration
+#define greenDelay		2000
+#define redDelayMax		5000
+
+
+#define PED2_CAR_MOVING (LED_CAR2_GREEN | LED_CAR2_YELLOW)
+#define PED2_INDICATOR  LED_PED2_BLUE   //för att senare ändra för task 2
+//För task 1. Ser till att båda sidor är röda eller oranga/gula och de är motsatta så det borde vara samma sak
+
+//för task 2
+#define VERTICAL_GREEN   (LED_CAR1_GREEN | LED_CAR3_GREEN)
+#define VERTICAL_RED     (LED_CAR1_RED   | LED_CAR3_RED)
+#define VERTICAL_YELLOW  (LED_CAR1_YELLOW | LED_CAR3_YELLOW)
+#define HORIZONTAL_YELLOW  (LED_CAR2_YELLOW | LED_CAR4_YELLOW)
+
+#define HORIZONTAL_GREEN (LED_CAR2_GREEN | LED_CAR4_GREEN)
+#define HORIZONTAL_RED   (LED_CAR2_RED   | LED_CAR4_RED)
+
+//gör livet lättare
+#define CAR1_ACTIVE  (HAL_GPIO_ReadPin(CAR_SW1_GPIO_Port, CAR_SW1_Pin) == GPIO_PIN_RESET)
+#define CAR2_ACTIVE  (HAL_GPIO_ReadPin(CAR_SW2_GPIO_Port, CAR_SW2_Pin) == GPIO_PIN_RESET)
+#define CAR3_ACTIVE  (HAL_GPIO_ReadPin(CAR_SW3_GPIO_Port, CAR_SW3_Pin) == GPIO_PIN_RESET)
+#define CAR4_ACTIVE  (HAL_GPIO_ReadPin(CAR_SW4_GPIO_Port, CAR_SW4_Pin) == GPIO_PIN_RESET)
+
+/* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
+/* USER CODE END PM */
+
 /* Private variables ---------------------------------------------------------*/
+UART_HandleTypeDef huart2;
+
+/* USER CODE BEGIN PV */
+uint32_t ledstate = 0;
+bool pedRequest = false;       //När man trycker knappen ska det bli true och då går den i "blinka" läge
+bool pedestrianGreen = false;
+uint32_t pedPressTime = 0;
+uint32_t lastToggleTime = 0;
+uint32_t pedStartTime = 0;
+
+
+//Task 2
+static TrafficState state = VERT_GREEN;
+static uint32_t stateStartTime = 0;
+static uint32_t lastCarOnRedTime = 0; // for redDelayMax
+static Axis currentAxis = AXIS_VERTICAL;
+static bool inTransition = false;
+
+/* USER CODE END PV */
+
 /* Private function prototypes -----------------------------------------------*/
+void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_USART2_UART_Init(void);
+/* USER CODE BEGIN PFP */
+void Task1_Pedestrian(void);
+void Task2_Cars(void);
+void TrafficLightTest(void);
+void SR_WriteWord(uint16_t data);
+/* USER CODE END PFP */
 
-/* Exported variables --------------------------------------------------------*/
-
-/** @defgroup HAL_Exported_Variables HAL Exported Variables
-  * @{
-  */
-__IO uint32_t uwTick;
-uint32_t uwTickPrio = (1UL << __NVIC_PRIO_BITS); /* Invalid priority */
-HAL_TickFreqTypeDef uwTickFreq = HAL_TICK_FREQ_DEFAULT;  /* 1KHz */
-/**
-  * @}
-  */
-
-/* Exported functions --------------------------------------------------------*/
-
-/** @defgroup HAL_Exported_Functions HAL Exported Functions
-  * @{
-  */
-
-/** @defgroup HAL_Exported_Functions_Group1 Initialization and de-initialization Functions
- *  @brief    Initialization and de-initialization functions
- *
-@verbatim
- ===============================================================================
-              ##### Initialization and de-initialization functions #####
- ===============================================================================
-    [..]  This section provides functions allowing to:
-      (+) Initialize the Flash interface, the NVIC allocation and initial time base
-          clock configuration.
-      (+) De-initialize common part of the HAL.
-      (+) Configure the time base source to have 1ms time base with a dedicated
-          Tick interrupt priority.
-        (++) SysTick timer is used by default as source of time base, but user
-             can eventually implement his proper time base source (a general purpose
-             timer for example or other time source), keeping in mind that Time base
-             duration should be kept 1ms since PPP_TIMEOUT_VALUEs are defined and
-             handled in milliseconds basis.
-        (++) Time base configuration function (HAL_InitTick ()) is called automatically
-             at the beginning of the program after reset by HAL_Init() or at any time
-             when clock is configured, by HAL_RCC_ClockConfig().
-        (++) Source of time base is configured  to generate interrupts at regular
-             time intervals. Care must be taken if HAL_Delay() is called from a
-             peripheral ISR process, the Tick interrupt line must have higher priority
-            (numerically lower) than the peripheral interrupt. Otherwise the caller
-            ISR process will be blocked.
-       (++) functions affecting time base configurations are declared as __weak
-             to make  override possible  in case of other  implementations in user file.
-@endverbatim
-  * @{
-  */
-
-/**
-  * @brief  Configure the Flash prefetch, the Instruction and Data caches,
-  *         the time base source, NVIC and any required global low level hardware
-  *         by calling the HAL_MspInit() callback function to be optionally defined in user file
-  *         stm32l4xx_hal_msp.c.
-  *
-  * @note   HAL_Init() function is called at the beginning of program after reset and before
-  *         the clock configuration.
-  *
-  * @note   In the default implementation the System Timer (Systick) is used as source of time base.
-  *         The Systick configuration is based on MSI clock, as MSI is the clock
-  *         used after a system Reset and the NVIC configuration is set to Priority group 4.
-  *         Once done, time base tick starts incrementing: the tick variable counter is incremented
-  *         each 1ms in the SysTick_Handler() interrupt handler.
-  *
-  * @retval HAL status
-  */
-HAL_StatusTypeDef HAL_Init(void)
+/* Private user code ---------------------------------------------------------*/
+/* USER CODE BEGIN 0 */
+void SR_Write24Bits(uint32_t data)
 {
-  HAL_StatusTypeDef  status = HAL_OK;
-
-  /* Configure Flash prefetch, Instruction cache, Data cache */
-  /* Default configuration at reset is:                      */
-  /* - Prefetch disabled                                     */
-  /* - Instruction cache enabled                             */
-  /* - Data cache enabled                                    */
-#if (INSTRUCTION_CACHE_ENABLE == 0)
-   __HAL_FLASH_INSTRUCTION_CACHE_DISABLE();
-#endif /* INSTRUCTION_CACHE_ENABLE */
-
-#if (DATA_CACHE_ENABLE == 0)
-   __HAL_FLASH_DATA_CACHE_DISABLE();
-#endif /* DATA_CACHE_ENABLE */
-
-#if (PREFETCH_ENABLE != 0)
-  __HAL_FLASH_PREFETCH_BUFFER_ENABLE();
-#endif /* PREFETCH_ENABLE */
-
-  /* Set Interrupt Group Priority */
-  HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
-
-  /* Use SysTick as time base source and configure 1ms tick (default clock after Reset is MSI) */
-  if (HAL_InitTick(TICK_INT_PRIORITY) != HAL_OK)
-  {
-    status = HAL_ERROR;
-  }
-  else
-  {
-    /* Init the low level hardware */
-    HAL_MspInit();
-  }
-
-  /* Return function status */
-  return status;
-}
-
-/**
-  * @brief De-initialize common part of the HAL and stop the source of time base.
-  * @note This function is optional.
-  * @retval HAL status
-  */
-HAL_StatusTypeDef HAL_DeInit(void)
-{
-  /* Reset of all peripherals */
-  __HAL_RCC_APB1_FORCE_RESET();
-  __HAL_RCC_APB1_RELEASE_RESET();
-
-  __HAL_RCC_APB2_FORCE_RESET();
-  __HAL_RCC_APB2_RELEASE_RESET();
-
-  __HAL_RCC_AHB1_FORCE_RESET();
-  __HAL_RCC_AHB1_RELEASE_RESET();
-
-  __HAL_RCC_AHB2_FORCE_RESET();
-  __HAL_RCC_AHB2_RELEASE_RESET();
-
-  __HAL_RCC_AHB3_FORCE_RESET();
-  __HAL_RCC_AHB3_RELEASE_RESET();
-
-  /* De-Init the low level hardware */
-  HAL_MspDeInit();
-
-  /* Return function status */
-  return HAL_OK;
-}
-
-/**
-  * @brief  Initialize the MSP.
-  * @retval None
-  */
-__weak void HAL_MspInit(void)
-{
-  /* NOTE : This function should not be modified, when the callback is needed,
-            the HAL_MspInit could be implemented in the user file
-   */
-}
-
-/**
-  * @brief  DeInitialize the MSP.
-  * @retval None
-  */
-__weak void HAL_MspDeInit(void)
-{
-  /* NOTE : This function should not be modified, when the callback is needed,
-            the HAL_MspDeInit could be implemented in the user file
-   */
-}
-
-/**
-  * @brief This function configures the source of the time base:
-  *        The time source is configured to have 1ms time base with a dedicated
-  *        Tick interrupt priority.
-  * @note This function is called  automatically at the beginning of program after
-  *       reset by HAL_Init() or at any time when clock is reconfigured  by HAL_RCC_ClockConfig().
-  * @note In the default implementation, SysTick timer is the source of time base.
-  *       It is used to generate interrupts at regular time intervals.
-  *       Care must be taken if HAL_Delay() is called from a peripheral ISR process,
-  *       The SysTick interrupt must have higher priority (numerically lower)
-  *       than the peripheral interrupt. Otherwise the caller ISR process will be blocked.
-  *       The function is declared as __weak  to be overwritten  in case of other
-  *       implementation  in user file.
-  * @param TickPriority  Tick interrupt priority.
-  * @retval HAL status
-  */
-__weak HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
-{
-  HAL_StatusTypeDef  status = HAL_OK;
-
-  /* Check uwTickFreq for MisraC 2012 (even if uwTickFreq is a enum type that doesn't take the value zero)*/
-  if ((uint32_t)uwTickFreq != 0U)
-  {
-    /*Configure the SysTick to have interrupt in 1ms time basis*/
-    if (HAL_SYSTICK_Config(SystemCoreClock / (1000U / (uint32_t)uwTickFreq)) == 0U)
+    // data is 24 bits: MSB first
+    for(int i = 23; i >= 0; i--)
     {
-      /* Configure the SysTick IRQ priority */
-      if (TickPriority < (1UL << __NVIC_PRIO_BITS))
-      {
-        HAL_NVIC_SetPriority(SysTick_IRQn, TickPriority, 0U);
-        uwTickPrio = TickPriority;
-      }
-      else
-      {
-        status = HAL_ERROR;
-      }
+        HAL_GPIO_WritePin(SR_DATA_GPIO_Port, SR_DATA_Pin, (data & (1 << i)) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(SR_CLOCK_GPIO_Port, SR_CLOCK_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SR_CLOCK_GPIO_Port, SR_CLOCK_Pin, GPIO_PIN_RESET);
     }
+
+    // Latch the data to output
+    HAL_GPIO_WritePin(SR_LATCH_GPIO_Port, SR_LATCH_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(SR_LATCH_GPIO_Port, SR_LATCH_Pin, GPIO_PIN_RESET);
+}
+/* USER CODE END 0 */
+
+/**
+  * @brief  The application entry point.
+  * @retval int
+  */
+
+int main(void)
+{
+
+  /* USER CODE BEGIN 1 */
+
+  /* USER CODE END 1 */
+
+  /* MCU Configuration--------------------------------------------------------*/
+
+  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+  HAL_Init();
+
+  /* USER CODE BEGIN Init */
+
+  /* USER CODE END Init */
+
+  /* Configure the system clock */
+  SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
+
+  /* USER CODE END SysInit */
+
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  MX_USART2_UART_Init();
+  /* USER CODE BEGIN 2 */
+  HAL_GPIO_WritePin(SR_RST_GPIO_Port, SR_RST_Pin, GPIO_PIN_RESET);
+  HAL_Delay(1);  // hold low briefly
+  HAL_GPIO_WritePin(SR_RST_GPIO_Port, SR_RST_Pin, GPIO_PIN_SET);
+
+  // Enable outputs
+  HAL_GPIO_WritePin(SR_OE_GPIO_Port, SR_OE_Pin, GPIO_PIN_RESET); // active low
+  /* USER CODE END 2 */
+
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+  //ledstate = LED_CAR2_GREEN | LED_CAR4_GREEN | LED_PED2_RED | LED_CAR1_RED | LED_CAR3_RED; //bara en kopia så att det är lätt att ha reda på
+  //ledstate = LED_CAR2_GREEN | LED_CAR4_GREEN | LED_CAR1_RED | LED_CAR3_RED;
+  ledstate = LED_CAR1_GREEN | LED_CAR3_GREEN | LED_CAR2_RED | LED_CAR4_RED;
+  state = VERT_GREEN;
+  stateStartTime = HAL_GetTick();
+  SR_Write24Bits(ledstate);
+  while (1)
+  {
+	  //Task1_Pedestrian();
+	  Task2_Cars();
+  }
+  /* USER CODE END 3 */
+}
+
+/**
+  * @brief System Clock Configuration
+  * @retval None
+  */
+void SystemClock_Config(void)
+{
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+  /** Configure the main internal regulator output voltage
+  */
+  if (HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSI;
+  RCC_OscInitStruct.PLL.PLLM = 1;
+  RCC_OscInitStruct.PLL.PLLN = 10;
+  RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV7;
+  RCC_OscInitStruct.PLL.PLLQ = RCC_PLLQ_DIV2;
+  RCC_OscInitStruct.PLL.PLLR = RCC_PLLR_DIV2;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
+  * @brief GPIO Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_GPIO_Init(void)
+{
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
+  /* USER CODE BEGIN MX_GPIO_Init_1 */
+
+  /* USER CODE END MX_GPIO_Init_1 */
+
+  /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOH_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, LD2_Pin|SR_RST_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, SR_LATCH_Pin|SR_DATA_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, SR_OE_Pin|SR_CLOCK_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin : B1_Pin */
+  GPIO_InitStruct.Pin = B1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(B1_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : LD2_Pin SR_RST_Pin */
+  GPIO_InitStruct.Pin = LD2_Pin|SR_RST_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : CAR_SW1_Pin */
+  GPIO_InitStruct.Pin = CAR_SW1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(CAR_SW1_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : SR_LATCH_Pin SR_DATA_Pin */
+  GPIO_InitStruct.Pin = SR_LATCH_Pin|SR_DATA_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : CAR_SW2_Pin CAR_SW3_Pin PED_SW2_Pin */
+  GPIO_InitStruct.Pin = CAR_SW2_Pin|CAR_SW3_Pin|PED_SW2_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : SR_OE_Pin SR_CLOCK_Pin */
+  GPIO_InitStruct.Pin = SR_OE_Pin|SR_CLOCK_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : CAR_SW4_Pin PED_SW1_Pin */
+  GPIO_InitStruct.Pin = CAR_SW4_Pin|PED_SW1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /* USER CODE BEGIN MX_GPIO_Init_2 */
+
+  /* USER CODE END MX_GPIO_Init_2 */
+}
+
+
+
+/* USER CODE BEGIN 4 */
+void Task1_Pedestrian(void)
+{
+	uint32_t now = HAL_GetTick();
+
+	// Check if button pressed
+	if (!pedestrianGreen && HAL_GPIO_ReadPin(PED_SW2_GPIO_Port, PED_SW2_Pin) == GPIO_PIN_RESET)
+	{
+	    pedRequest = true;
+	    pedPressTime = now; // record time of button press
+	}
+
+	// Toggle indicator if requested and pedestrian not yet green
+	if (pedRequest && !pedestrianGreen)
+	{
+	    if (now - lastToggleTime >= toggleFreq)
+	    {
+	        lastToggleTime = now;
+	        ledstate ^= PED2_INDICATOR;  // toggle indicator
+	        SR_Write24Bits(ledstate);
+	    }
+	}
+
+	// Check if pedestrian crossing should turn green
+	if (pedRequest && (now - pedPressTime >= pedestrianDelay))
+	{
+	    // Stop cars
+		// Green → Orange → Red
+		ledstate &= ~(LED_CAR2_GREEN | LED_CAR4_GREEN); // turn off green
+		ledstate |= (LED_CAR2_YELLOW | LED_CAR4_YELLOW); // turn on orange
+		SR_Write24Bits(ledstate);
+		HAL_Delay(orangeDelay);
+
+		// Orange → Red
+		ledstate &= ~(LED_CAR2_YELLOW | LED_CAR4_YELLOW); // turn off orange
+		ledstate |= (LED_CAR2_RED | LED_CAR4_RED);       // turn on red
+		SR_Write24Bits(ledstate);
+
+	    // Turn pedestrian green
+	    ledstate &= ~LED_PED2_RED;
+	    ledstate |= LED_PED2_GREEN;
+
+	    // Stop indicator
+	    ledstate &= ~PED2_INDICATOR;
+
+	    SR_Write24Bits(ledstate);
+
+	    pedStartTime = now;
+	    pedestrianGreen = true;
+	    pedRequest = false; // reset request
+	}
+
+	// Turn pedestrian back to red after walkingDelay
+	if (pedestrianGreen && (now - pedStartTime >= walkingDelay))
+	{
+        ledstate &= ~LED_PED2_GREEN;
+        ledstate |= LED_PED2_RED;
+
+        // Red  yellow  Green
+        ledstate &= ~(LED_CAR2_RED | LED_CAR4_RED);   // turn off red
+        ledstate |= (LED_CAR2_YELLOW | LED_CAR4_YELLOW); // yellow on
+        SR_Write24Bits(ledstate);
+        HAL_Delay(orangeDelay);
+
+        // Orange  Green
+        ledstate &= ~(LED_CAR2_YELLOW | LED_CAR4_YELLOW); // yellow off
+        ledstate |= (LED_CAR2_GREEN | LED_CAR4_GREEN);    // green on
+        SR_Write24Bits(ledstate);
+
+	    pedestrianGreen = false;
+	}
+}
+
+void Task2_Cars(void)
+{
+    uint32_t now = HAL_GetTick();
+
+    bool vertActive = (CAR1_ACTIVE || CAR3_ACTIVE);
+    bool horzActive = (CAR2_ACTIVE || CAR4_ACTIVE);
+
+    /* ---------------- INITIALIZATION (R2.8) ---------------- */
+    if (stateStartTime == 0) {
+        currentAxis = AXIS_VERTICAL;
+        stateStartTime = now;
+
+        ledstate = 0;
+        ledstate |= (LED_CAR1_GREEN | LED_CAR3_GREEN);
+        ledstate |= (LED_CAR2_RED   | LED_CAR4_RED);
+        SR_Write24Bits(ledstate);
+        return;
+    }
+
+    /* ---------------- NORMAL GREEN STATE ---------------- */
+    if (!inTransition)
+    {
+        /* R2.5: Stay green if cars active and none waiting on red */
+        if (currentAxis == AXIS_VERTICAL)
+        {
+            if (vertActive && !horzActive) return;
+
+            /* R2.6 / R2.4 */
+            if ((horzActive && (now - stateStartTime >= redDelayMax)) ||
+                (!vertActive && !horzActive && (now - stateStartTime >= greenDelay)))
+            {
+                inTransition = true;
+                stateStartTime = now;
+
+                ledstate &= ~(LED_CAR1_GREEN | LED_CAR3_GREEN);
+                ledstate |=  (LED_CAR1_YELLOW | LED_CAR3_YELLOW);
+                SR_Write24Bits(ledstate);
+            }
+        }
+        else /* HORIZONTAL GREEN */
+        {
+            if (horzActive && !vertActive) return;
+
+            if ((vertActive && (now - stateStartTime >= redDelayMax)) ||
+                (!vertActive && !horzActive && (now - stateStartTime >= greenDelay)))
+            {
+                inTransition = true;
+                stateStartTime = now;
+
+                ledstate &= ~(LED_CAR2_GREEN | LED_CAR4_GREEN);
+                ledstate |=  (LED_CAR2_YELLOW | LED_CAR4_YELLOW);
+                SR_Write24Bits(ledstate);
+            }
+        }
+    }
+
+    /* ---------------- ORANGE → GREEN TRANSITION (R2.3) ---------------- */
     else
     {
-      status = HAL_ERROR;
+        if (now - stateStartTime >= orangeDelay)
+        {
+            inTransition = false;
+            stateStartTime = now;
+
+            if (currentAxis == AXIS_VERTICAL)
+            {
+                currentAxis = AXIS_HORIZONTAL;
+
+                ledstate &= ~(LED_CAR1_YELLOW | LED_CAR3_YELLOW);
+                ledstate |=  (LED_CAR1_RED | LED_CAR3_RED);
+                ledstate &= ~(LED_CAR2_RED | LED_CAR4_RED);
+                ledstate |=  (LED_CAR2_GREEN | LED_CAR4_GREEN);
+            }
+            else
+            {
+                currentAxis = AXIS_VERTICAL;
+
+                ledstate &= ~(LED_CAR2_YELLOW | LED_CAR4_YELLOW);
+                ledstate |=  (LED_CAR2_RED | LED_CAR4_RED);
+                ledstate &= ~(LED_CAR1_RED | LED_CAR3_RED);
+                ledstate |=  (LED_CAR1_GREEN | LED_CAR3_GREEN);
+            }
+
+            SR_Write24Bits(ledstate);
+        }
     }
-  }
-  else
-  {
-    status = HAL_ERROR;
-  }
-
-  /* Return function status */
-  return status;
 }
 
-/**
-  * @}
-  */
 
-/** @defgroup HAL_Exported_Functions_Group2 HAL Control functions
- *  @brief    HAL Control functions
- *
-@verbatim
- ===============================================================================
-                      ##### HAL Control functions #####
- ===============================================================================
-    [..]  This section provides functions allowing to:
-      (+) Provide a tick value in millisecond
-      (+) Provide a blocking delay in millisecond
-      (+) Suspend the time base source interrupt
-      (+) Resume the time base source interrupt
-      (+) Get the HAL API driver version
-      (+) Get the device identifier
-      (+) Get the device revision identifier
 
-@endverbatim
-  * @{
-  */
+/* USER CODE END 4 */
 
 /**
-  * @brief This function is called to increment a global variable "uwTick"
-  *        used as application time base.
-  * @note In the default implementation, this variable is incremented each 1ms
-  *       in SysTick ISR.
- * @note This function is declared as __weak to be overwritten in case of other
-  *      implementations in user file.
+  * @brief  This function is executed in case of error occurrence.
   * @retval None
   */
-__weak void HAL_IncTick(void)
+void Error_Handler(void)
 {
-  uwTick += (uint32_t)uwTickFreq;
-}
-
-/**
-  * @brief Provide a tick value in millisecond.
-  * @note This function is declared as __weak to be overwritten in case of other
-  *       implementations in user file.
-  * @retval tick value
-  */
-__weak uint32_t HAL_GetTick(void)
-{
-  return uwTick;
-}
-
-/**
-  * @brief This function returns a tick priority.
-  * @retval tick priority
-  */
-uint32_t HAL_GetTickPrio(void)
-{
-  return uwTickPrio;
-}
-
-/**
-  * @brief Set new tick Freq.
-  * @param Freq tick frequency
-  * @retval HAL status
-  */
-HAL_StatusTypeDef HAL_SetTickFreq(HAL_TickFreqTypeDef Freq)
-{
-  HAL_StatusTypeDef status  = HAL_OK;
-  HAL_TickFreqTypeDef prevTickFreq;
-
-  if (uwTickFreq != Freq)
-  {
-    /* Back up uwTickFreq frequency */
-    prevTickFreq = uwTickFreq;
-
-    /* Update uwTickFreq global variable used by HAL_InitTick() */
-    uwTickFreq = Freq;
-
-    /* Apply the new tick Freq  */
-    status = HAL_InitTick(uwTickPrio);
-    if (status != HAL_OK)
-    {
-      /* Restore previous tick frequency */
-      uwTickFreq = prevTickFreq;
-    }
-  }
-
-  return status;
-}
-
-/**
-  * @brief Return tick frequency.
-  * @retval Tick frequency.
-  *         Value of @ref HAL_TickFreqTypeDef.
-  */
-HAL_TickFreqTypeDef HAL_GetTickFreq(void)
-{
-  return uwTickFreq;
-}
-
-/**
-  * @brief This function provides minimum delay (in milliseconds) based
-  *        on variable incremented.
-  * @note In the default implementation , SysTick timer is the source of time base.
-  *       It is used to generate interrupts at regular time intervals where uwTick
-  *       is incremented.
-  * @note This function is declared as __weak to be overwritten in case of other
-  *       implementations in user file.
-  * @param Delay  specifies the delay time length, in milliseconds.
-  * @retval None
-  */
-__weak void HAL_Delay(uint32_t Delay)
-{
-  uint32_t tickstart = HAL_GetTick();
-  uint32_t wait = Delay;
-
-  /* Add a period to guaranty minimum wait */
-  if (wait < HAL_MAX_DELAY)
-  {
-    wait += (uint32_t)uwTickFreq;
-  }
-
-  while ((HAL_GetTick() - tickstart) < wait)
+  /* USER CODE BEGIN Error_Handler_Debug */
+  /* User can add his own implementation to report the HAL error return state */
+  __disable_irq();
+  while (1)
   {
   }
+  /* USER CODE END Error_Handler_Debug */
 }
-
+#ifdef USE_FULL_ASSERT
 /**
-  * @brief Suspend Tick increment.
-  * @note In the default implementation , SysTick timer is the source of time base. It is
-  *       used to generate interrupts at regular time intervals. Once HAL_SuspendTick()
-  *       is called, the SysTick interrupt will be disabled and so Tick increment
-  *       is suspended.
-  * @note This function is declared as __weak to be overwritten in case of other
-  *       implementations in user file.
+  * @brief  Reports the name of the source file and the source line number
+  *         where the assert_param error has occurred.
+  * @param  file: pointer to the source file name
+  * @param  line: assert_param error line source number
   * @retval None
   */
-__weak void HAL_SuspendTick(void)
+void assert_failed(uint8_t *file, uint32_t line)
 {
-  /* Disable SysTick Interrupt */
-  SysTick->CTRL &= ~SysTick_CTRL_TICKINT_Msk;
+  /* USER CODE BEGIN 6 */
+  /* User can add his own implementation to report the file name and line number,
+     ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
+  /* USER CODE END 6 */
 }
-
-/**
-  * @brief Resume Tick increment.
-  * @note In the default implementation , SysTick timer is the source of time base. It is
-  *       used to generate interrupts at regular time intervals. Once HAL_ResumeTick()
-  *       is called, the SysTick interrupt will be enabled and so Tick increment
-  *       is resumed.
-  * @note This function is declared as __weak to be overwritten in case of other
-  *       implementations in user file.
-  * @retval None
-  */
-__weak void HAL_ResumeTick(void)
-{
-  /* Enable SysTick Interrupt */
-  SysTick->CTRL  |= SysTick_CTRL_TICKINT_Msk;
-}
-
-/**
-  * @brief  Return the HAL revision.
-  * @retval version : 0xXYZR (8bits for each decimal, R for RC)
-  */
-uint32_t HAL_GetHalVersion(void)
-{
-  return STM32L4XX_HAL_VERSION;
-}
-
-/**
-  * @brief  Return the device revision identifier.
-  * @retval Device revision identifier
-  */
-uint32_t HAL_GetREVID(void)
-{
-  return((DBGMCU->IDCODE & DBGMCU_IDCODE_REV_ID) >> 16);
-}
-
-/**
-  * @brief  Return the device identifier.
-  * @retval Device identifier
-  */
-uint32_t HAL_GetDEVID(void)
-{
-  return(DBGMCU->IDCODE & DBGMCU_IDCODE_DEV_ID);
-}
-
-/**
-  * @brief  Return the first word of the unique device identifier (UID based on 96 bits)
-  * @retval Device identifier
-  */
-uint32_t HAL_GetUIDw0(void)
-{
-  return(READ_REG(*((uint32_t *)UID_BASE)));
-}
-
-/**
-  * @brief  Return the second word of the unique device identifier (UID based on 96 bits)
-  * @retval Device identifier
-  */
-uint32_t HAL_GetUIDw1(void)
-{
-  return(READ_REG(*((uint32_t *)(UID_BASE + 4U))));
-}
-
-/**
-  * @brief  Return the third word of the unique device identifier (UID based on 96 bits)
-  * @retval Device identifier
-  */
-uint32_t HAL_GetUIDw2(void)
-{
-  return(READ_REG(*((uint32_t *)(UID_BASE + 8U))));
-}
-
-/**
-  * @}
-  */
-
-/** @defgroup HAL_Exported_Functions_Group3 HAL Debug functions
- *  @brief    HAL Debug functions
- *
-@verbatim
- ===============================================================================
-                      ##### HAL Debug functions #####
- ===============================================================================
-    [..]  This section provides functions allowing to:
-      (+) Enable/Disable Debug module during SLEEP mode
-      (+) Enable/Disable Debug module during STOP0/STOP1/STOP2 modes
-      (+) Enable/Disable Debug module during STANDBY mode
-
-@endverbatim
-  * @{
-  */
-
-/**
-  * @brief  Enable the Debug Module during SLEEP mode.
-  * @retval None
-  */
-void HAL_DBGMCU_EnableDBGSleepMode(void)
-{
-  SET_BIT(DBGMCU->CR, DBGMCU_CR_DBG_SLEEP);
-}
-
-/**
-  * @brief  Disable the Debug Module during SLEEP mode.
-  * @retval None
-  */
-void HAL_DBGMCU_DisableDBGSleepMode(void)
-{
-  CLEAR_BIT(DBGMCU->CR, DBGMCU_CR_DBG_SLEEP);
-}
-
-/**
-  * @brief  Enable the Debug Module during STOP0/STOP1/STOP2 modes.
-  * @retval None
-  */
-void HAL_DBGMCU_EnableDBGStopMode(void)
-{
-  SET_BIT(DBGMCU->CR, DBGMCU_CR_DBG_STOP);
-}
-
-/**
-  * @brief  Disable the Debug Module during STOP0/STOP1/STOP2 modes.
-  * @retval None
-  */
-void HAL_DBGMCU_DisableDBGStopMode(void)
-{
-  CLEAR_BIT(DBGMCU->CR, DBGMCU_CR_DBG_STOP);
-}
-
-/**
-  * @brief  Enable the Debug Module during STANDBY mode.
-  * @retval None
-  */
-void HAL_DBGMCU_EnableDBGStandbyMode(void)
-{
-  SET_BIT(DBGMCU->CR, DBGMCU_CR_DBG_STANDBY);
-}
-
-/**
-  * @brief  Disable the Debug Module during STANDBY mode.
-  * @retval None
-  */
-void HAL_DBGMCU_DisableDBGStandbyMode(void)
-{
-  CLEAR_BIT(DBGMCU->CR, DBGMCU_CR_DBG_STANDBY);
-}
-
-/**
-  * @}
-  */
-
-/** @defgroup HAL_Exported_Functions_Group4 HAL SYSCFG configuration functions
- *  @brief    HAL SYSCFG configuration functions
- *
-@verbatim
- ===============================================================================
-                      ##### HAL SYSCFG configuration functions #####
- ===============================================================================
-    [..]  This section provides functions allowing to:
-      (+) Start a hardware SRAM2 erase operation
-      (+) Enable/Disable the Internal FLASH Bank Swapping
-      (+) Configure the Voltage reference buffer
-      (+) Enable/Disable the Voltage reference buffer
-      (+) Enable/Disable the I/O analog switch voltage booster
-
-@endverbatim
-  * @{
-  */
-
-/**
-  * @brief  Start a hardware SRAM2 erase operation.
-  * @note   As long as SRAM2 is not erased the SRAM2ER bit will be set.
-  *         This bit is automatically reset at the end of the SRAM2 erase operation.
-  * @retval None
-  */
-void HAL_SYSCFG_SRAM2Erase(void)
-{
-  /* unlock the write protection of the SRAM2ER bit */
-  SYSCFG->SKR = 0xCA;
-  SYSCFG->SKR = 0x53;
-  /* Starts a hardware SRAM2 erase operation*/
-  *(__IO uint32_t *) SCSR_SRAM2ER_BB = 0x00000001UL;
-}
-
-/**
-  * @brief  Enable the Internal FLASH Bank Swapping.
-  *
-  * @note   This function can be used only for STM32L4xx devices.
-  *
-  * @note   Flash Bank2 mapped at 0x08000000 (and aliased @0x00000000)
-  *         and Flash Bank1 mapped at 0x08100000 (and aliased at 0x00100000)
-  *
-  * @retval None
-  */
-void HAL_SYSCFG_EnableMemorySwappingBank(void)
-{
-  *(__IO uint32_t *)FB_MODE_BB = 0x00000001UL;
-}
-
-/**
-  * @brief  Disable the Internal FLASH Bank Swapping.
-  *
-  * @note   This function can be used only for STM32L4xx devices.
-  *
-  * @note   The default state : Flash Bank1 mapped at 0x08000000 (and aliased @0x0000 0000)
-  *         and Flash Bank2 mapped at 0x08100000 (and aliased at 0x00100000)
-  *
-  * @retval None
-  */
-void HAL_SYSCFG_DisableMemorySwappingBank(void)
-{
-
-  *(__IO uint32_t *)FB_MODE_BB = 0x00000000UL;
-}
-
-#if defined(VREFBUF)
-/**
-  * @brief Configure the internal voltage reference buffer voltage scale.
-  * @param VoltageScaling  specifies the output voltage to achieve
-  *          This parameter can be one of the following values:
-  *            @arg SYSCFG_VREFBUF_VOLTAGE_SCALE0: VREF_OUT1 around 2.048 V.
-  *                                                This requires VDDA equal to or higher than 2.4 V.
-  *            @arg SYSCFG_VREFBUF_VOLTAGE_SCALE1: VREF_OUT2 around 2.5 V.
-  *                                                This requires VDDA equal to or higher than 2.8 V.
-  * @retval None
-  */
-void HAL_SYSCFG_VREFBUF_VoltageScalingConfig(uint32_t VoltageScaling)
-{
-  /* Check the parameters */
-  assert_param(IS_SYSCFG_VREFBUF_VOLTAGE_SCALE(VoltageScaling));
-
-  MODIFY_REG(VREFBUF->CSR, VREFBUF_CSR_VRS, VoltageScaling);
-}
-
-/**
-  * @brief Configure the internal voltage reference buffer high impedance mode.
-  * @param Mode  specifies the high impedance mode
-  *          This parameter can be one of the following values:
-  *            @arg SYSCFG_VREFBUF_HIGH_IMPEDANCE_DISABLE: VREF+ pin is internally connect to VREFINT output.
-  *            @arg SYSCFG_VREFBUF_HIGH_IMPEDANCE_ENABLE: VREF+ pin is high impedance.
-  * @retval None
-  */
-void HAL_SYSCFG_VREFBUF_HighImpedanceConfig(uint32_t Mode)
-{
-  /* Check the parameters */
-  assert_param(IS_SYSCFG_VREFBUF_HIGH_IMPEDANCE(Mode));
-
-  MODIFY_REG(VREFBUF->CSR, VREFBUF_CSR_HIZ, Mode);
-}
-
-/**
-  * @brief  Tune the Internal Voltage Reference buffer (VREFBUF).
-  * @retval None
-  */
-void HAL_SYSCFG_VREFBUF_TrimmingConfig(uint32_t TrimmingValue)
-{
-  /* Check the parameters */
-  assert_param(IS_SYSCFG_VREFBUF_TRIMMING(TrimmingValue));
-
-  MODIFY_REG(VREFBUF->CCR, VREFBUF_CCR_TRIM, TrimmingValue);
-}
-
-/**
-  * @brief  Enable the Internal Voltage Reference buffer (VREFBUF).
-  * @retval HAL_OK/HAL_TIMEOUT
-  */
-HAL_StatusTypeDef HAL_SYSCFG_EnableVREFBUF(void)
-{
-  uint32_t  tickstart;
-
-  SET_BIT(VREFBUF->CSR, VREFBUF_CSR_ENVR);
-
-  /* Get Start Tick*/
-  tickstart = HAL_GetTick();
-
-  /* Wait for VRR bit  */
-  while(READ_BIT(VREFBUF->CSR, VREFBUF_CSR_VRR) == 0U)
-  {
-    if((HAL_GetTick() - tickstart) > VREFBUF_TIMEOUT_VALUE)
-    {
-      return HAL_TIMEOUT;
-    }
-  }
-
-  return HAL_OK;
-}
-
-/**
-  * @brief  Disable the Internal Voltage Reference buffer (VREFBUF).
-  *
-  * @retval None
-  */
-void HAL_SYSCFG_DisableVREFBUF(void)
-{
-  CLEAR_BIT(VREFBUF->CSR, VREFBUF_CSR_ENVR);
-}
-#endif /* VREFBUF */
-
-/**
-  * @brief  Enable the I/O analog switch voltage booster
-  *
-  * @retval None
-  */
-void HAL_SYSCFG_EnableIOAnalogSwitchBooster(void)
-{
-  SET_BIT(SYSCFG->CFGR1, SYSCFG_CFGR1_BOOSTEN);
-}
-
-/**
-  * @brief  Disable the I/O analog switch voltage booster
-  *
-  * @retval None
-  */
-void HAL_SYSCFG_DisableIOAnalogSwitchBooster(void)
-{
-  CLEAR_BIT(SYSCFG->CFGR1, SYSCFG_CFGR1_BOOSTEN);
-}
-
-/**
-  * @}
-  */
-
-/**
-  * @}
-  */
-
-#endif /* HAL_MODULE_ENABLED */
-/**
-  * @}
-  */
-
-/**
-  * @}
-  */
+#endif /* USE_FULL_ASSERT */
